@@ -1,7 +1,16 @@
 # syntax = docker/dockerfile:1.4.1
 
 FROM 812206152185.dkr.ecr.us-west-2.amazonaws.com/lytectl:lytectl-8f17-master as lytectl
-FROM python:3.11-slim-bookworm
+FROM golang:1.27-trixie as s5cmd
+RUN <<'S5CMD'
+    set -eu
+    git clone --depth 1 --branch v2.3.0 https://github.com/peak/s5cmd /src
+    cd /src
+    go mod edit -godebug=tlsmlkem=1
+    CGO_ENABLED=0 go build -ldflags '-s -w -X github.com/peak/s5cmd/v2/version.Version=v2.3.0' -o /out/s5cmd .
+S5CMD
+
+FROM python:3.11-slim-trixie
 
 shell [ \
     "/usr/bin/env", "bash", \
@@ -54,10 +63,7 @@ RUN pip3 install awscli boto3
 
 RUN apt-get update && apt-get install -y curl
 # s5 gives better file upload and download performance than awscli.
-RUN curl -L https://github.com/peak/s5cmd/releases/download/v2.0.0/s5cmd_2.0.0_Linux-64bit.tar.gz -o s5cmd_2.0.0_Linux-64bit.tar.gz &&\
-    tar -xzvf s5cmd_2.0.0_Linux-64bit.tar.gz &&\
-    mv s5cmd /bin/ &&\
-    rm CHANGELOG.md LICENSE README.md
+COPY --from=s5cmd /out/s5cmd /bin/s5cmd
 
 COPY in_container.mk /root/Makefile
 COPY flytekit.config /root/flytekit.config
@@ -84,8 +90,8 @@ run <<'DOCKER'
 
     apt-get update
     apt-get install --no-install-recommends -y \
-        docker-ce=5:26.1.0-1~debian.12~bookworm \
-        docker-ce-cli=5:26.1.0-1~debian.12~bookworm \
+        docker-ce=5:28.5.2-1~debian.13~trixie \
+        docker-ce-cli=5:28.5.2-1~debian.13~trixie \
         containerd.io
 DOCKER
 
